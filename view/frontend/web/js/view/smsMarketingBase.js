@@ -4,7 +4,8 @@ define(
         'ko',
         'uiComponent',
         'mage/url',
-        'Magento_Checkout/js/model/full-screen-loader'
+        'Magento_Checkout/js/model/full-screen-loader',
+        'mage/cookies'
     ],
     function ($, ko, Component, url, fullScreenLoader) {
         'use strict';
@@ -103,7 +104,8 @@ define(
                     data: {
                         acceptsSmsMarketing: isCheckboxSelected,
                         checkoutStep: checkoutStep,
-                        customerEmail: customerEmail
+                        customerEmail: customerEmail,
+                        form_key: $.mage.cookies.get('form_key')
                     },
                     success: function (response) {
                         fullScreenLoader.stopLoader();

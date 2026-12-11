@@ -135,7 +135,7 @@ class LoadCart implements ActionInterface
         $redirectionRequestParamsArray = ['_query' => $originRequestParams];
 
         $yotpoQuoteToken = $this->request->getParam('yotpoQuoteToken', null);
-        if ($yotpoQuoteToken === null) {
+        if (!$this->abandonedCartData->isValidQuoteToken($yotpoQuoteToken)) {
             $this->messageManager->addErrorMessage(self::NO_ACTIVE_QUOTE);
             return $resultPage->setPath('/', $redirectionRequestParamsArray);
         }
@@ -148,7 +148,9 @@ class LoadCart implements ActionInterface
 
         $abandonedQuote = $this->quoteRepository->get($abandonedCartQuoteId);
         /** @phpstan-ignore-next-line */
-        if (!$abandonedQuote || !$abandonedQuote->getId() || !$abandonedQuote->getIsActive()) {
+        if (!$abandonedQuote || !$abandonedQuote->getId() || !$abandonedQuote->getIsActive()
+            || $this->abandonedCartData->isQuoteTokenExpired($abandonedQuote)
+        ) {
             $this->messageManager->addErrorMessage(self::NO_ACTIVE_QUOTE);
             return $resultPage->setPath('/', $redirectionRequestParamsArray);
         }

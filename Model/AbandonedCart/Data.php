@@ -12,12 +12,22 @@ use Magento\Store\Model\App\Emulation as AppEmulation;
 use Yotpo\Core\Model\AbstractJobs;
 use Yotpo\SmsBump\Model\Session as YotpoSmsBumpSession;
 use Magento\Framework\App\ResourceConnection;
+use Magento\Framework\Encryption\EncryptorInterface;
 
 /**
  * Class Data - Sets quote data of abandoned cart
  */
 class Data extends AbstractJobs
 {
+    /**
+     * Restore tokens are a keyed SHA-256 hash in hex. Older tokens were time based and guessable.
+     */
+    const QUOTE_TOKEN_PATTERN = '/^[a-f0-9]{64}$/';
+
+    const QUOTE_TOKEN_PREFIX = 'yotpo_abandoned_cart:';
+
+    const QUOTE_TOKEN_LIFETIME_DAYS = 30;
+
     /**
      * @var CheckoutSession
      */
@@ -49,6 +59,11 @@ class Data extends AbstractJobs
     protected $appEmulation;
 
     /**
+     * @var EncryptorInterface
+     */
+    private $encryptor;
+
+    /**
      * Data constructor.
      * @param CheckoutSession $checkoutSession
      * @param QuoteRepository $quoteRepository
@@ -56,6 +71,7 @@ class Data extends AbstractJobs
      * @param YotpoSmsBumpSession $yotpoSmsBumpSession
      * @param ResourceConnection $resourceConnection
      * @param AppEmulation $appEmulation
+     * @param EncryptorInterface $encryptor
      */
     public function __construct(
         CheckoutSession $checkoutSession,
@@ -63,12 +79,14 @@ class Data extends AbstractJobs
         Onepage $onepage,
         YotpoSmsBumpSession $yotpoSmsBumpSession,
         ResourceConnection $resourceConnection,
-        AppEmulation $appEmulation
+        AppEmulation $appEmulation,
+        EncryptorInterface $encryptor
     ) {
         $this->checkoutSession = $checkoutSession;
         $this->quoteRepository = $quoteRepository;
         $this->onepage = $onepage;
         $this->yotpoSmsBumpSession = $yotpoSmsBumpSession;
+        $this->encryptor = $encryptor;
         parent::__construct($appEmulation, $resourceConnection);
     }
 
@@ -115,7 +133,7 @@ class Data extends AbstractJobs
             'e.quote_id'
         )->where(
             'quote_token = ?',
-            $quoteToken
+            hash('sha256', (string)$quoteToken)
         );
         return $connection->fetchOne($query);
     }
@@ -138,21 +156,59 @@ class Data extends AbstractJobs
     }
 
     /**
+     * Returns the restore token for the quote. It is a keyed hash of the quote ID, so it stays the same
+     * across checkout syncs and cannot be guessed. Only a SHA-256 hash of it is stored.
+     *
+     * @param Quote $quote
+     * @param string $email
+     * @return string
+     */
+    public function getOrCreateQuoteToken($quote, $email)
+    {
+        $quoteToken = $this->encryptor->hash(self::QUOTE_TOKEN_PREFIX . $quote->getId());
+        $storedToken = hash('sha256', $quoteToken);
+        if ($this->getQuoteToken($quote->getId()) !== $storedToken) {
+            $abandonedData[] = [
+                'quote_id'      =>  $quote->getId(),
+                'store_id'      =>  $quote->getStoreId(),
+                'email'         =>  $email,
+                'quote_token'   =>  $storedToken
+            ];
+            $this->insertOnDuplicate('yotpo_abandoned_cart', $abandonedData);
+        }
+
+        return $quoteToken;
+    }
+
+    /**
+     * @deprecated Use getOrCreateQuoteToken()
      * @param Quote $quote
      * @param string $email
      * @return string
      */
     public function updateAbandonedCartDataAndReturnToken($quote, $email)
     {
-        $quoteToken = strtotime('now').uniqid();
-        $abandonedData[] = [
-            'quote_id'      =>  $quote->getId(),
-            'store_id'      =>  $quote->getStoreId(),
-            'email'         =>  $email,
-            'quote_token'   =>  $quoteToken
-        ];
-        $this->insertOnDuplicate('yotpo_abandoned_cart', $abandonedData);
+        return $this->getOrCreateQuoteToken($quote, $email);
+    }
 
-        return $quoteToken;
+    /**
+     * @param Quote $quote
+     * @return bool
+     */
+    public function isQuoteTokenExpired($quote)
+    {
+        $lastUpdate = $quote->getUpdatedAt() ?: $quote->getCreatedAt();
+        $lastUpdateTime = $lastUpdate ? strtotime($lastUpdate) : false;
+
+        return !$lastUpdateTime || $lastUpdateTime < time() - self::QUOTE_TOKEN_LIFETIME_DAYS * 86400;
+    }
+
+    /**
+     * @param mixed $quoteToken
+     * @return bool
+     */
+    public function isValidQuoteToken($quoteToken)
+    {
+        return is_string($quoteToken) && preg_match(self::QUOTE_TOKEN_PATTERN, $quoteToken) === 1;
     }
 }
