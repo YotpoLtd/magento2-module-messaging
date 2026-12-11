@@ -181,6 +181,17 @@ class Data extends AbstractJobs
     }
 
     /**
+     * @deprecated Use getOrCreateQuoteToken()
+     * @param Quote $quote
+     * @param string $email
+     * @return string
+     */
+    public function updateAbandonedCartDataAndReturnToken($quote, $email)
+    {
+        return $this->getOrCreateQuoteToken($quote, $email);
+    }
+
+    /**
      * @param Quote $quote
      * @return bool
      */

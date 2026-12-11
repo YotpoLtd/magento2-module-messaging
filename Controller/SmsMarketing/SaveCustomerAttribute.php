@@ -3,6 +3,9 @@
 namespace Yotpo\SmsBump\Controller\SmsMarketing;
 
 use Magento\Framework\App\Action\HttpPostActionInterface;
+use Magento\Framework\App\CsrfAwareActionInterface;
+use Magento\Framework\App\Request\InvalidRequestException;
+use Magento\Framework\Data\Form\FormKey\Validator as FormKeyValidator;
 use Magento\Framework\App\ResponseInterface;
 use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
@@ -19,7 +22,7 @@ use Yotpo\SmsBump\Model\Sync\Checkout\Processor as CheckoutProcessor;
 /**
  * Class SaveCustomerAttribute - Save customer attribute 'yotpo_accepts_sms_marketing'
  */
-class SaveCustomerAttribute implements HttpPostActionInterface
+class SaveCustomerAttribute implements HttpPostActionInterface, CsrfAwareActionInterface
 {
     /**
      * Json Factory
@@ -49,25 +52,53 @@ class SaveCustomerAttribute implements HttpPostActionInterface
     protected $checkoutProcessor;
 
     /**
+     * @var FormKeyValidator
+     */
+    private $formKeyValidator;
+
+    /**
      * SaveCustomerAttribute constructor.
      * @param JsonFactory $jsonResultFactory
      * @param RequestInterface $request
      * @param CustomerRepositoryInterface $customerRepositoryInterface
      * @param CheckoutSession $checkoutSession
      * @param CheckoutProcessor $checkoutProcessor
+     * @param FormKeyValidator $formKeyValidator
      */
     public function __construct(
         JsonFactory $jsonResultFactory,
         RequestInterface $request,
         CustomerRepositoryInterface $customerRepositoryInterface,
         CheckoutSession $checkoutSession,
-        CheckoutProcessor $checkoutProcessor
+        CheckoutProcessor $checkoutProcessor,
+        FormKeyValidator $formKeyValidator
     ) {
         $this->jsonResultFactory = $jsonResultFactory;
         $this->request = $request;
         $this->customerRepositoryInterface = $customerRepositoryInterface;
         $this->checkoutSession = $checkoutSession;
         $this->checkoutProcessor = $checkoutProcessor;
+        $this->formKeyValidator = $formKeyValidator;
+    }
+
+    /**
+     * Requires a valid form key on every request, AJAX included.
+     *
+     * @param RequestInterface $request
+     * @return bool
+     */
+    public function validateForCsrf(RequestInterface $request): ?bool
+    {
+        return $this->formKeyValidator->validate($request);
+    }
+
+    /**
+     * @param RequestInterface $request
+     * @return InvalidRequestException|null
+     */
+    public function createCsrfValidationException(RequestInterface $request): ?InvalidRequestException
+    {
+        return null;
     }
 
     /**

@@ -95,6 +95,18 @@ class DataTest extends TestCase
         $this->data->getOrCreateQuoteToken($this->createQuote(), 'guest@example.com');
     }
 
+    public function testOldMethodNameStillReturnsTheToken()
+    {
+        $this->select->method('where')->willReturnSelf();
+        $token = hash_hmac('sha256', Data::QUOTE_TOKEN_PREFIX . self::QUOTE_ID, 'test-key');
+        $this->connection->method('fetchOne')->willReturn(hash('sha256', $token));
+
+        $this->assertSame(
+            $token,
+            $this->data->updateAbandonedCartDataAndReturnToken($this->createQuote(), 'guest@example.com')
+        );
+    }
+
     public function testLookupUsesTheSha256OfTheToken()
     {
         $this->select->expects($this->once())->method('where')
