@@ -21,6 +21,8 @@ use Magento\Checkout\Model\DefaultConfigProvider;
 use Yotpo\SmsBump\Model\Session as YotpoSmsBumpSession;
 use Yotpo\SmsBump\Model\AbandonedCart\Data as AbandonedCartData;
 use Magento\Framework\Message\ManagerInterface as MessageManagerInterface;
+use Magento\Framework\App\CacheInterface;
+use Magento\Framework\HTTP\PhpEnvironment\RemoteAddress;
 
 /**
  * LoadCart - Reload cart and direct to checkout step
@@ -28,6 +30,20 @@ use Magento\Framework\Message\ManagerInterface as MessageManagerInterface;
 class LoadCart implements ActionInterface
 {
     const NO_ACTIVE_QUOTE = "Quote not found";
+
+    const MAX_FAILED_ATTEMPTS = 10;
+
+    const FAILED_ATTEMPTS_WINDOW_SECONDS = 3600;
+
+    /**
+     * @var CacheInterface
+     */
+    private $cache;
+
+    /**
+     * @var RemoteAddress
+     */
+    private $remoteAddress;
     /**
      * @var Request
      */
@@ -108,7 +124,9 @@ class LoadCart implements ActionInterface
         DefaultConfigProvider $defaultConfigProvider,
         YotpoSmsBumpSession $yotpoSmsBumpSession,
         AbandonedCartData $abandonedCartData,
-        MessageManagerInterface $messageManager
+        MessageManagerInterface $messageManager,
+        CacheInterface $cache,
+        RemoteAddress $remoteAddress
     ) {
         $this->redirect = $context->getRedirect();
         $this->request = $request;
@@ -121,6 +139,8 @@ class LoadCart implements ActionInterface
         $this->yotpoSmsBumpSession = $yotpoSmsBumpSession;
         $this->abandonedCartData = $abandonedCartData;
         $this->messageManager = $messageManager;
+        $this->cache = $cache;
+        $this->remoteAddress = $remoteAddress;
     }
 
     /**
@@ -134,21 +154,30 @@ class LoadCart implements ActionInterface
         $originRequestParams = $this->request->getParams();
         $redirectionRequestParamsArray = ['_query' => $originRequestParams];
 
+        if ($this->getFailedAttempts() >= self::MAX_FAILED_ATTEMPTS) {
+            $this->messageManager->addErrorMessage(self::NO_ACTIVE_QUOTE);
+            return $resultPage->setPath('/');
+        }
+
         $yotpoQuoteToken = $this->request->getParam('yotpoQuoteToken', null);
-        if ($yotpoQuoteToken === null) {
+        if (!$this->abandonedCartData->isValidQuoteToken($yotpoQuoteToken)) {
+            $this->registerFailedAttempt();
             $this->messageManager->addErrorMessage(self::NO_ACTIVE_QUOTE);
             return $resultPage->setPath('/', $redirectionRequestParamsArray);
         }
 
         $abandonedCartQuoteId = (int)$this->abandonedCartData->getQuoteId($yotpoQuoteToken);
         if (!$abandonedCartQuoteId) {
+            $this->registerFailedAttempt();
             $this->messageManager->addErrorMessage(self::NO_ACTIVE_QUOTE);
             return $resultPage->setPath('/', $redirectionRequestParamsArray);
         }
 
         $abandonedQuote = $this->quoteRepository->get($abandonedCartQuoteId);
         /** @phpstan-ignore-next-line */
-        if (!$abandonedQuote || !$abandonedQuote->getId() || !$abandonedQuote->getIsActive()) {
+        if (!$abandonedQuote || !$abandonedQuote->getId() || !$abandonedQuote->getIsActive()
+            || $this->abandonedCartData->isQuoteTokenExpired($abandonedQuote)
+        ) {
             $this->messageManager->addErrorMessage(self::NO_ACTIVE_QUOTE);
             return $resultPage->setPath('/', $redirectionRequestParamsArray);
         }
@@ -182,5 +211,34 @@ class LoadCart implements ActionInterface
         $resultPage->setPath('checkout/cart', $redirectionRequestParamsArray);
         $resultPage->setHeader('Yotpo-Abandoned-Cart', 'true');
         return $resultPage;
+    }
+
+    /**
+     * @return int
+     */
+    private function getFailedAttempts()
+    {
+        return (int)$this->cache->load($this->getFailedAttemptsCacheKey());
+    }
+
+    /**
+     * @return void
+     */
+    private function registerFailedAttempt()
+    {
+        $this->cache->save(
+            (string)($this->getFailedAttempts() + 1),
+            $this->getFailedAttemptsCacheKey(),
+            [],
+            self::FAILED_ATTEMPTS_WINDOW_SECONDS
+        );
+    }
+
+    /**
+     * @return string
+     */
+    private function getFailedAttemptsCacheKey()
+    {
+        return 'yotpo_abandoned_cart_failed_' . hash('sha256', (string)$this->remoteAddress->getRemoteAddress());
     }
 }

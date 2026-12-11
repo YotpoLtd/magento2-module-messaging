@@ -154,10 +154,7 @@ class Data
             return [];
         }
 
-        $quoteToken = $this->abandonedCartData->getQuoteToken($quote->getId());
-        if (!$quoteToken) {
-            $quoteToken = $this->abandonedCartData->updateAbandonedCartDataAndReturnToken($quote, $customerEmail);
-        }
+        $quoteToken = $this->abandonedCartData->getOrCreateQuoteToken($quote, $customerEmail);
 
         $billingAddressData = $this->prepareBillingAddress($quote);
         if (!$billingAddressData || !$billingAddressData['country_code']) {

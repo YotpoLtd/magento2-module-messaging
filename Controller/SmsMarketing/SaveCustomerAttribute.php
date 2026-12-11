@@ -2,7 +2,7 @@
 
 namespace Yotpo\SmsBump\Controller\SmsMarketing;
 
-use Magento\Framework\App\ActionInterface;
+use Magento\Framework\App\Action\HttpPostActionInterface;
 use Magento\Framework\App\ResponseInterface;
 use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
@@ -19,7 +19,7 @@ use Yotpo\SmsBump\Model\Sync\Checkout\Processor as CheckoutProcessor;
 /**
  * Class SaveCustomerAttribute - Save customer attribute 'yotpo_accepts_sms_marketing'
  */
-class SaveCustomerAttribute implements ActionInterface
+class SaveCustomerAttribute implements HttpPostActionInterface
 {
     /**
      * Json Factory
